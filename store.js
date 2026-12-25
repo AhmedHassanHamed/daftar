@@ -5,6 +5,7 @@
   var D = root.Daftar = root.Daftar || {};
   var KEY = 'daftar.v1';
   var DAY = 86400000;
+  var MODE = root.DAFTAR_MODE === 'demo' ? 'demo' : 'real';
 
   var db = null;
 
@@ -18,6 +19,7 @@
 
   function load() {
     if (db) return db;
+    if (MODE === 'demo') { db = demoDb(); return db; }
     try {
       var raw = root.localStorage.getItem(KEY);
       db = raw ? JSON.parse(raw) : blank();
@@ -27,6 +29,10 @@
   }
   var skipPush = false, pushTimer = null;
   function persist() {
+    if (MODE === 'demo') {
+      if (root.Daftar.onDemoWrite) { try { root.Daftar.onDemoWrite(); } catch (e) {} }
+      return;
+    }
     try { root.localStorage.setItem(KEY, JSON.stringify(db)); }
     catch (e) { throw new Error('المتصفح رفض يحفظ البيانات (مساحة ممتلئة أو وضع خاص).'); }
     if (!skipPush) schedulePush();
@@ -302,6 +308,7 @@
 
   /* ---------- نسخة احتياطية ---------- */
   function exportJSON() {
+    if (MODE === 'demo') throw new Error('النسخة التجريبية مش بتحفظ ولا بتصدّر. سجّل حسابك عشان تشتغل بجد.');
     var m = current();
     var payload = { app: 'daftar', version: 1, exportedAt: nowISO(), merchant: m ? { shop: m.shop, owner: m.owner, phone: m.phone } : null, devices: mine(), shipments: shipments() };
     return JSON.stringify(payload, null, 2);
@@ -322,6 +329,36 @@
     persist(); return n;
   }
   function wipe() { root.localStorage.removeItem(KEY); db = null; }
+
+  /* ---------- بيانات النسخة التجريبية (ثابتة، في الذاكرة بس) ---------- */
+  function demoDb() {
+    var m = { id: 'm_demo', shop: 'موبايلات النور', owner: 'أحمد حسن', phone: '01147729020', salt: 'demo', hash: null, createdAt: '2026-11-02T09:00:00.000Z' };
+    var d = blank();
+    d.merchants.push(m); d.session = 'm_demo';
+    var ship = { id: 's_demo', merchantId: 'm_demo', name: 'شحنة نوفمبر — ٤٨ جهاز', supplier: 'مورد العتبة', createdAt: '2026-11-18T10:00:00.000Z' };
+    d.shipments.push(ship);
+    var models = ['iPhone 15 128', 'Samsung A55 256', 'Redmi Note 13', 'iPhone 13 128', 'Oppo Reno 11', 'Infinix Note 40', 'Samsung S24 256', 'Realme 12 Pro'];
+    var prices = [14500, 9800, 6200, 11200, 8400, 5400, 21000, 7600];
+    var now = new Date();
+    for (var i = 0; i < 48; i++) {
+      var ago = 4 + ((i * 37) % 86);
+      var base = new Date(now.getTime() - ago * DAY);
+      var st = i < 26 ? 'registered' : (i % 3 === 0 ? 'due' : (i % 7 === 0 ? 'blocked' : 'unknown'));
+      var dev = {
+        id: 'd_demo_' + i, merchantId: 'm_demo', imei: demoImei(i + 11),
+        model: models[i % models.length], price: prices[i % prices.length],
+        shipmentId: ship.id, addedAt: base.toISOString(), activatedAt: base.toISOString(),
+        deadlineDays: 90, status: st, fees: st === 'registered' ? null : [5350, 3610, 2290][i % 3],
+        registeredAt: st === 'registered' ? new Date(base.getTime() + 4 * DAY).toISOString() : null,
+        registeredBy: st === 'registered' ? 'أحمد حسن' : '', note: '', source: 'paste',
+        createdAt: base.toISOString(), events: []
+      };
+      dev.events.push({ at: dev.addedAt, type: 'created', from: null, to: 'unknown', by: 'أحمد حسن', device: 'كروم على ويندوز', tag: 'DEMO', note: 'دخل السجل — ' + dev.model });
+      if (st === 'registered') dev.events.push({ at: dev.registeredAt, type: 'status', from: 'unknown', to: 'registered', by: 'أحمد حسن', device: 'كروم على ويندوز', tag: 'DEMO', note: 'اتسجل على تليفوني' });
+      d.devices.push(dev);
+    }
+    return d;
+  }
 
   /* ---------- بيانات تجريبية ---------- */
   function seedDemo() {
@@ -376,7 +413,7 @@
     devices: function () { return mine().slice().sort(function (a, b) { return new Date(b.addedAt) - new Date(a.addedAt); }); },
     get: get, addDevices: addDevices, update: update, remove: remove, removeMany: removeMany,
     bulkStatus: bulkStatus, today: today, setExportStamp: setExportStamp, lastExport: lastExport,
-    snapshot: snapshot, applyCloud: applyCloud,
+    snapshot: snapshot, applyCloud: applyCloud, mode: MODE,
     shipments: shipments, shipment: shipment, createShipment: createShipment, devicesOf: devicesOf,
     stats: stats, exportJSON: exportJSON, importJSON: importJSON, wipe: wipe, seedDemo: seedDemo,
     checkImei: checkImei, actor: actor, maskImei: function (i) { return String(i).slice(0, 6) + '•••••' + String(i).slice(-4); }, extractImeis: extractImeis, daysLeft: daysLeft, deadlineDate: deadlineDate, isRisk: isRisk,

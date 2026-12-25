@@ -4,6 +4,8 @@
   var D = window.Daftar, S = D.store;
   var app = document.getElementById('app');
   var DAY = 86400000;
+  var MODE = (window.DAFTAR_MODE === 'demo') ? 'demo' : 'real';
+  var REAL_URL = 'app.html';
   var DISCLAIMER = 'الرسوم والأسعار اللي بتظهر هنا إرشادية. التسجيل على تطبيق «تليفوني» مسؤولية التاجر، ودفتر مش تابع للجهاز القومي لتنظيم الاتصالات.';
 
   /* ---------------- أدوات ---------------- */
@@ -34,6 +36,7 @@
   }
   function fmtMoney(n) { return n || n === 0 ? Number(n).toLocaleString('en-US') + ' ج' : '—'; }
   function toast(msg, isErr) {
+    if (MODE === 'demo' && msg && msg.indexOf('نسخة تجريبية') === -1) msg = msg + ' — نسخة تجريبية، مش محفوظ';
     var t = document.getElementById('toast');
     t.textContent = msg; t.className = 'toast' + (isErr ? ' err' : ''); t.hidden = false;
     clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, 3200);
@@ -107,6 +110,7 @@
         '<nav class="topnav">' + top + '</nav>' +
         '<div class="shop">' + esc(m ? m.shop : '') + '</div>' +
       '</div></header>' +
+      (MODE === 'demo' ? '<div class="demobar"><b>نسخة تجريبية</b><span>دي نسخة للعرض ببيانات جاهزة — أي حاجة تضيفها مش بتتحفظ.</span><a href="' + REAL_URL + '">افتح نسختك</a></div>' : '') +
       '<main class="wrap">' + content + '</main>' +
       '<nav class="tabbar">' + bottom + '</nav>';
   }
@@ -132,6 +136,7 @@
             '<div class="field"><span>الموبايل</span><input id="phone" type="tel" inputmode="tel" placeholder="01xxxxxxxxx"></div>' +
           '</div>' +
           '<div class="field"><span>رقم سري للحساب</span><input id="newpin" type="password" inputmode="numeric" placeholder="٤ أرقام على الأقل"><span class="hint">الحساب والبيانات على الجهاز ده. اعمل نسخة احتياطية من الإعدادات.</span></div>' +
+          '<div class="field"><span>كود التفعيل</span><input id="code" placeholder="DFTR-XXXX-XXXX" dir="ltr" style="text-transform:uppercase"><span class="hint">الكود بيجيلك بعد الاشتراك. من غيره الحساب بيتعمل بس السجل مقفول.</span></div>' +
           '<button class="btn block" id="doSignup">إنشاء الحساب</button>' +
         '</div>' +
         (ms.length ? '<button class="btn ghost block" id="showSignup" style="margin-top:8px">حساب محل تاني</button>' : '') +
@@ -148,8 +153,12 @@
       var shop = qs('#shop').value.trim(), pin = qs('#newpin').value;
       if (!shop) return toast('اكتب اسم المحل', true);
       if (pin.length < 4) return toast('الرقم السري ٤ أرقام على الأقل', true);
-      S.signup({ shop: shop, owner: qs('#owner').value, phone: qs('#phone').value, pin: pin })
-        .then(function () { toast('تم إنشاء الحساب'); location.hash = '#/start'; });
+      var code = (qs('#code').value || '').trim().toUpperCase();
+      checkCode(code).then(function (ok) {
+        if (!ok) { toast('كود التفعيل مش صحيح. كلّم أحمد عشان تاخد كود.', true); return; }
+        S.signup({ shop: shop, owner: qs('#owner').value, phone: qs('#phone').value, pin: pin })
+          .then(function () { toast('تم إنشاء الحساب'); location.hash = '#/start'; });
+      });
     });
     on('#showSignup', 'click', function () { qs('#signupBox').classList.remove('hidden'); });
     on('#demo', 'click', function () {
@@ -733,6 +742,19 @@
   /* ---------------- الإعدادات ---------------- */
   function viewSettings() {
     var m = S.current(), all = S.devices();
+    if (MODE === 'demo') {
+      shell('gear',
+        '<div class="section-title" style="margin-top:4px"><h2>نسخة تجريبية</h2></div>' +
+        '<div class="card"><p style="font-size:14px">النسخة دي للعرض بس: بتبدأ ببيانات محل جاهز عشان تشوف الشكل، وأي إضافة أو تعديل <b>مش بيتحفظ</b> وبيتمسح أول ما تقفل الصفحة.</p>' +
+        '<p class="muted" style="font-size:13px">عشان تشتغل بجد على أجهزتك — سجل حسابك وابدأ من نسختك.</p>' +
+        '<a class="btn block" href="' + REAL_URL + '">افتح نسختي وابدأ</a></div>' +
+        '<div class="card"><div class="card-h"><h3>عن دفتر</h3></div>' +
+        '<p style="font-size:13.5px">دفتر بيسجل كل جهاز عند التاجر: مسجل ولا لأ، فاضل كام يوم من مهلة التسجيل، الرسوم، ومين سجّل وامتى — مع شيت شحنة وملصقات QR وصفحة إثبات لكل جهاز.</p>' +
+        '<div class="note warn">' + esc(DISCLAIMER) + '</div></div>' +
+        '<p class="muted center" style="font-size:11.5px">' + esc(DISCLAIMER) + '</p>'
+      );
+      return;
+    }
     shell('gear',
       '<div class="section-title" style="margin-top:4px"><h2>الإعدادات</h2></div>' +
       '<div class="card">' +
@@ -788,6 +810,25 @@
       if (!confirm('هتمسح كل حسابات وأجهزة دفتر من المتصفح ده. متأكد؟')) return;
       S.wipe(); location.hash = '#/login';
     });
+  }
+
+  /* ---------------- كود التفعيل ---------------- */
+  var codesCache = null;
+  function sha256(txt) {
+    if (!(window.crypto && crypto.subtle)) return Promise.resolve(null);
+    return crypto.subtle.digest('SHA-256', new TextEncoder().encode(txt)).then(function (b) {
+      return Array.prototype.map.call(new Uint8Array(b), function (x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+    });
+  }
+  function checkCode(code) {
+    if (!code) return Promise.resolve(false);
+    var load = codesCache ? Promise.resolve(codesCache) : fetch('codes.json').then(function (r) { return r.json(); }).then(function (j) { codesCache = j; return j; });
+    return load.then(function (j) {
+      return sha256(code).then(function (h) {
+        if (!h) return false;
+        return (j.codes || []).indexOf(h) > -1;
+      });
+    }).catch(function () { return false; });
   }
 
   /* ---------------- المزامنة ---------------- */
@@ -858,6 +899,7 @@
     var h = location.hash.replace(/^#/, '') || '/';
     var m = S.current();
     if (h.indexOf('/v/') === 0) return viewVerify(h.slice(3));
+    if (!m && MODE === 'demo') return viewDashboard();
     if (!m) return viewLogin();
     var q = '';
     var qi = h.indexOf('?');
@@ -889,6 +931,7 @@
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
   }
+  D.onDemoWrite = function () { toast('دي نسخة تجريبية — مفيش حاجة بتتحفظ. سجّل حسابك عشان تشتغل بجد.', true); };
   window.addEventListener('hashchange', route);
   S.ready().then(function () { return bootSync(); }).then(function () {
     if (location.hash === '#/login' && S.current()) location.hash = '#/';
