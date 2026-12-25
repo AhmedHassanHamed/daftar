@@ -25,9 +25,42 @@
     if (!db.merchants) db = blank();
     return db;
   }
+  var skipPush = false, pushTimer = null;
   function persist() {
     try { root.localStorage.setItem(KEY, JSON.stringify(db)); }
     catch (e) { throw new Error('المتصفح رفض يحفظ البيانات (مساحة ممتلئة أو وضع خاص).'); }
+    if (!skipPush) schedulePush();
+  }
+  function schedulePush() {
+    var C = root.Daftar && root.Daftar.cloud;
+    if (!C || !C.on()) return;
+    clearTimeout(pushTimer);
+    pushTimer = setTimeout(function () { C.push(snapshot()).catch(function () {}); }, 1200);
+  }
+  function snapshot() {
+    var m = current();
+    return {
+      merchant: m ? { shop: m.shop, owner: m.owner, phone: m.phone } : null,
+      devices: mine(), shipments: shipments(), at: nowISO()
+    };
+  }
+  function applyCloud(doc) {
+    var m = current();
+    if (!m || !doc) return false;
+    var d = load();
+    skipPush = true;
+    d.devices = d.devices.filter(function (x) { return x.merchantId !== m.id; });
+    d.shipments = d.shipments.filter(function (x) { return x.merchantId !== m.id; });
+    (doc.devices || []).forEach(function (x) { d.devices.push(Object.assign({}, x, { merchantId: m.id })); });
+    (doc.shipments || []).forEach(function (x) { d.shipments.push(Object.assign({}, x, { merchantId: m.id })); });
+    if (doc.merchant) {
+      m.shop = doc.merchant.shop || m.shop;
+      m.owner = doc.merchant.owner || m.owner;
+      m.phone = doc.merchant.phone || m.phone;
+    }
+    persist();
+    skipPush = false;
+    return true;
   }
 
   /* ---------- تشفير كلمة السر ---------- */
@@ -218,6 +251,26 @@
     d.devices = d.devices.filter(function (x) { return x.id !== id; });
     persist();
   }
+  function removeMany(ids) {
+    var d = load(), set = {};
+    ids.forEach(function (i) { set[i] = 1; });
+    d.devices = d.devices.filter(function (x) { return !set[x.id]; });
+    persist();
+  }
+  function today() {
+    var l = mine();
+    var out = { risk: [], due: [], blocked: [], reg: 0 };
+    l.forEach(function (d) {
+      if (d.status === 'blocked') out.blocked.push(d);
+      if (d.status === 'due') out.due.push(d);
+      if (isRisk(d)) out.risk.push(d);
+      if (d.status === 'registered') out.reg++;
+    });
+    out.risk.sort(function (a, b) { return (daysLeft(a) || 0) - (daysLeft(b) || 0); });
+    return out;
+  }
+  function setExportStamp() { root.localStorage.setItem('daftar.lastExport', String(Date.now())); }
+  function lastExport() { var v = root.localStorage.getItem('daftar.lastExport'); return v ? Number(v) : null; }
   function bulkStatus(ids, status) {
     ids.forEach(function (id) { try { update(id, { status: status }); } catch (e) {} });
   }
@@ -321,7 +374,9 @@
     ready: function () { load(); return Promise.resolve(true); },
     signup: signup, login: login, logout: logout, current: current, merchants: merchants,
     devices: function () { return mine().slice().sort(function (a, b) { return new Date(b.addedAt) - new Date(a.addedAt); }); },
-    get: get, addDevices: addDevices, update: update, remove: remove, bulkStatus: bulkStatus,
+    get: get, addDevices: addDevices, update: update, remove: remove, removeMany: removeMany,
+    bulkStatus: bulkStatus, today: today, setExportStamp: setExportStamp, lastExport: lastExport,
+    snapshot: snapshot, applyCloud: applyCloud,
     shipments: shipments, shipment: shipment, createShipment: createShipment, devicesOf: devicesOf,
     stats: stats, exportJSON: exportJSON, importJSON: importJSON, wipe: wipe, seedDemo: seedDemo,
     checkImei: checkImei, actor: actor, maskImei: function (i) { return String(i).slice(0, 6) + '•••••' + String(i).slice(-4); }, extractImeis: extractImeis, daysLeft: daysLeft, deadlineDate: deadlineDate, isRisk: isRisk,

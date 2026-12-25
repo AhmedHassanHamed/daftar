@@ -90,7 +90,7 @@
   function shell(active, content) {
     var m = S.current();
     var nav = [
-      ['#/', 'dash', 'لوحة التحكم'],
+      ['#/', 'dash', 'النهاردة'],
       ['#/devices', 'list', 'الأجهزة'],
       ['#/add', 'plus', 'إضافة'],
       ['#/settings', 'gear', 'الإعدادات']
@@ -149,7 +149,7 @@
       if (!shop) return toast('اكتب اسم المحل', true);
       if (pin.length < 4) return toast('الرقم السري ٤ أرقام على الأقل', true);
       S.signup({ shop: shop, owner: qs('#owner').value, phone: qs('#phone').value, pin: pin })
-        .then(function () { toast('تم إنشاء الحساب'); location.hash = '#/'; });
+        .then(function () { toast('تم إنشاء الحساب'); location.hash = '#/start'; });
     });
     on('#showSignup', 'click', function () { qs('#signupBox').classList.remove('hidden'); });
     on('#demo', 'click', function () {
@@ -159,38 +159,51 @@
 
   /* ---------------- لوحة التحكم ---------------- */
   function viewDashboard() {
-    var m = S.current(), all = S.devices(), st = S.stats(all);
-    var risk = all.filter(S.isRisk).sort(function (a, b) { return (S.daysLeft(a) || 0) - (S.daysLeft(b) || 0); });
-    var recent = all.slice(0, 5);
+    var m = S.current(), all = S.devices(), st = S.stats(all), t = S.today();
+    var recent = all.slice(0, 4);
     var week = Date.now() - 7 * DAY;
     var addedWeek = all.filter(function (d) { return new Date(d.addedAt).getTime() >= week; }).length;
     var regWeek = all.filter(function (d) { return d.registeredAt && new Date(d.registeredAt).getTime() >= week; }).length;
+    var lastExp = S.lastExport();
+    var needBackup = all.length >= 5 && (!lastExp || Date.now() - lastExp > 7 * DAY);
+    var todo = t.risk.slice(0, 5);
 
     shell('dash',
       '<div class="hero">' +
-        '<h1>أهلاً ' + esc((m.owner || m.shop)) + '</h1>' +
-        '<p>عندك ' + st.total + ' جهاز في السجل. ' + (st.risk ? st.risk + ' جهاز في خطر الإيقاف خلال ٧ أيام.' : 'مفيش أجهزة في خطر الإيقاف دلوقتي.') + '</p>' +
-        '<div class="btn-row"><a class="btn" href="#/add">' + IC.plus + ' إضافة شحنة</a><a class="btn ghost" href="#/devices?f=risk">' + IC.warn + ' الأجهزة في الخطر</a></div>' +
+        '<h1>' + esc(m.shop) + '</h1>' +
+        '<p>' + (st.total === 0 ? 'ابدأ بلصق أرقام شحنتك — دقيقة واحدة.' :
+          (t.risk.length ? 'محتاج تصرف على <b>' + t.risk.length + '</b> جهاز قبل ما يتقفل.' : 'مفيش جهاز في خطر الإيقاف النهاردة.')) + '</p>' +
+        '<div class="btn-row"><a class="btn" href="#/add">' + IC.plus + ' إضافة أجهزة</a>' +
+          '<a class="btn ghost" href="#/devices">' + IC.list + ' السجل (' + st.total + ')</a></div>' +
       '</div>' +
-      (st.total === 0 ? '<div class="card" style="margin-top:12px"><div class="card-h"><h3>ابدأ في دقيقتين</h3></div>' +
-        '<ol style="margin:0;padding-inline-start:18px;font-size:13.5px;line-height:1.9">' +
-        '<li>افتح «إضافة» والصق أرقام شحنتك كلها مرة واحدة (سطر لكل رقم).</li>' +
-        '<li>حدد حالة كل جهاز من صفحته: مسجل / رسوم مستحقة / موقوف.</li>' +
-        '<li>اطبع شيت الشحنة أو ملصقات QR وسلّمها مع الأجهزة.</li></ol>' +
-        '<div class="btn-row" style="margin-top:12px"><a class="btn" href="#/add">' + IC.plus + ' ابدأ الإضافة</a></div></div>' : '') +
-      '<div class="section-title"><h2>الملخص</h2></div>' +
-      '<div class="kpis">' +
-        '<div class="kpi"><div class="k">' + IC.list + ' كل الأجهزة</div><div class="v num">' + st.total + '</div><div class="s">في السجل</div></div>' +
-        '<div class="kpi ok"><div class="k">' + IC.check + ' مسجل</div><div class="v num">' + st.registered + '</div><div class="s">' + (st.total ? Math.round(st.registered / st.total * 100) : 0) + '% من الشحنة</div></div>' +
-        '<div class="kpi"><div class="k">' + IC.warn + ' رسوم مستحقة</div><div class="v num">' + st.due + '</div><div class="s">' + (st.blocked ? 'منها ' + st.blocked + ' موقوف' : 'لسه محتاجة سداد') + '</div></div>' +
-        '<div class="kpi alert"><div class="k">' + IC.warn + ' خطر الإيقاف</div><div class="v num">' + st.risk + '</div><div class="s">خلال ٧ أيام أو فاتت</div></div>' +
+
+      '<div class="card quick" style="margin-top:12px">' +
+        '<div class="quickrow">' +
+          '<input id="quickImei" inputmode="numeric" autocomplete="off" placeholder="الصق IMEI جهاز واحد هنا">' +
+          '<button class="btn" id="quickAdd">أضف</button>' +
+        '</div>' +
+        '<div class="quickhint">أو <a href="#/add">الصق شحنة كاملة (٥٠–٢٠٠ رقم مرة واحدة)</a></div>' +
       '</div>' +
-      '<div class="section-title"><h2>أجهزة محتاجة تصرف</h2><a class="more" href="#/devices?f=risk">كلها</a></div>' +
-      '<div class="card">' + (risk.length ? '<div class="list">' + risk.slice(0, 6).map(deviceRow).join('') + '</div>'
-        : '<div class="empty">' + IC.check + '<b>مفيش جهاز في خطر الإيقاف</b>كل الأجهزة المسجلة أو لسه في المهلة.</div>') + '</div>' +
+
+      (needBackup ? '<div class="card" style="margin-top:12px"><div class="note warn" style="display:flex;gap:10px;align-items:center">' +
+        '<span style="flex:1">البيانات على الجهاز ده بس. نزّل نسخة احتياطية عشان متخسرهاش.</span>' +
+        '<button class="btn sm ghost" id="backupNow">نزّل نسخة</button></div></div>' : '') +
+
+      '<div class="section-title"><h2>مطلوب منك النهاردة</h2><a class="more" href="#/devices?f=risk">كلها</a></div>' +
+      '<div class="card">' + (todo.length ? '<div class="list">' + todo.map(deviceRow).join('') + '</div>'
+        : '<div class="empty">' + IC.check + '<b>مفيش حاجة مستعجلة</b>' +
+          (st.total ? 'كل الأجهزة مسجلة أو لسه في المهلة.' : 'ضيف أجهزتك وهتلاقي هنا اللي محتاج تصرف.') + '</div>') + '</div>' +
+
+      '<div class="tiles">' +
+        '<a class="tile amber" href="#/devices?f=due"><span class="n num">' + st.due + '</span><span class="l">رسوم مستحقة</span></a>' +
+        '<a class="tile red" href="#/devices?f=blocked"><span class="n num">' + st.blocked + '</span><span class="l">موقوف</span></a>' +
+        '<a class="tile green" href="#/devices?f=registered"><span class="n num">' + st.registered + '</span><span class="l">مسجل</span></a>' +
+      '</div>' +
+
       '<div class="section-title"><h2>آخر إضافات</h2><a class="more" href="#/devices">كل الأجهزة</a></div>' +
       '<div class="card">' + (recent.length ? '<div class="list">' + recent.map(deviceRow).join('') + '</div>'
         : '<div class="empty">' + IC.box + '<b>السجل فاضي</b>ابدأ بلصق قائمة أرقام شحنة.</div>') + '</div>' +
+
       '<div class="section-title"><h2>تقرير الأسبوع</h2></div>' +
       '<div class="card">' +
         '<div class="kpis" style="grid-template-columns:1fr 1fr">' +
@@ -201,8 +214,37 @@
       '</div>' +
       '<p class="muted center" style="font-size:11.5px;margin-top:18px">' + esc(DISCLAIMER) + '</p>'
     );
-    bindRows();
+
+    on('#quickAdd', 'click', quickAdd);
+    on('#quickImei', 'keydown', function (e) { if (e.key === 'Enter') quickAdd(); });
+    on('#backupNow', 'click', function () { downloadBackup(); });
   }
+
+  function quickAdd() {
+    var inp = qs('#quickImei');
+    var val = (inp.value || '').trim();
+    if (!val) return toast('اكتب أو الصق رقم IMEI', true);
+    var found = S.extractImeis(val);
+    if (!found.length) return toast('مالقيتش رقم ١٥ رقم صحيح', true);
+    var ships = S.shipments();
+    var r = S.addDevices(found.map(function (i) { return { imei: i, shipmentId: ships.length ? ships[0].id : null }; }), { source: 'quick' });
+    if (!r.added) { toast(r.dup ? 'الجهاز ده موجود في السجل خلاص' : 'الرقم مش صالح', true); return; }
+    var dev = S.devices().filter(function (d) { return d.imei === found[0]; })[0];
+    inp.value = '';
+    toast('اتضاف — حدد حالته دلوقتي');
+    if (dev) location.hash = '#/device/' + dev.id;
+  }
+
+  function downloadBackup() {
+    var blob = new Blob([S.exportJSON()], { type: 'application/json' });
+    var a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'daftar-' + new Date().toISOString().slice(0, 10) + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    S.setExportStamp();
+    toast('النسخة اتنزلت');
+  }
+
   function deviceRow(d) {
     return '<a class="row" href="#/device/' + d.id + '">' +
       '<div class="main"><div class="t">' + esc(d.imei) + '</div>' +
@@ -210,10 +252,43 @@
       '<div class="end">' + badge(d.status) + daysBadge(d) + '</div>' +
     '</a>';
   }
-  function bindRows() { /* روابط عادية، مش محتاجة ربط */ }
+
+  /* ---------------- أول تشغيل ---------------- */
+  function viewStart() {
+    shell('plus',
+      '<div class="section-title" style="margin-top:4px"><h2>خطوتين وتبدأ</h2></div>' +
+      '<div class="card">' +
+        '<div class="step"><span class="dot">١</span><div><b>الصق أرقام شحنتك</b><div class="muted">سطر لكل رقم، أو الصق القائمة كلها زي ما هي من المورد.</div></div></div>' +
+        '<textarea id="bulk" placeholder="356789012345678&#10;356789012345679&#10;356789012345680"></textarea>' +
+        '<div id="cnt" class="muted" style="font-size:13px;margin-top:6px"></div>' +
+      '</div>' +
+      '<div class="card">' +
+        '<div class="step"><span class="dot">٢</span><div><b>سمّي الشحنة</b><div class="muted">تقدر تسيبها فاضية، بنسميها بتاريخ النهاردة.</div></div></div>' +
+        '<input id="sname" placeholder="شحنة ديسمبر" style="width:100%">' +
+      '</div>' +
+      '<button class="btn block" id="go" style="margin-top:12px">أضف الأجهزة للسجل</button>' +
+      '<p class="muted center" style="font-size:12px;margin-top:10px">بعد كده تعلّم كل جهاز: مسجل / رسوم مستحقة / موقوف — وتطبع شيت وملصقات.</p>' +
+      '<p class="muted center" style="font-size:11.5px;margin-top:14px">' + esc(DISCLAIMER) + '</p>'
+    );
+    var refresh = function () {
+      var n = S.extractImeis(qs('#bulk').value).length;
+      qs('#cnt').textContent = n ? n + ' رقم جاهز' : '';
+    };
+    on('#bulk', 'input', refresh);
+    on('#go', 'click', function () {
+      var imeis = S.extractImeis(qs('#bulk').value);
+      if (!imeis.length) return toast('مالقيتش أرقام ١٥ رقم', true);
+      var name = qs('#sname').value.trim() || 'شحنة ' + fmtDate(new Date());
+      var ship = S.createShipment(name, '');
+      var r = S.addDevices(imeis.map(function (i) { return { imei: i, shipmentId: ship.id }; }), { source: 'wizard' });
+      toast('اتضاف ' + r.added + ' جهاز');
+      location.hash = '#/devices';
+    });
+  }
 
   /* ---------------- قائمة الأجهزة ---------------- */
   var filt = { f: 'all', q: '' };
+  var picked = {};
   function viewDevices() {
     var all = S.devices();
     var counts = S.stats(all);
@@ -224,36 +299,36 @@
     }).filter(function (d) {
       if (!filt.q) return true;
       var q = filt.q.toLowerCase();
-      return d.imei.indexOf(q) > -1 || (d.model || '').toLowerCase().indexOf(q) > -1;
+      return d.imei.indexOf(q) > -1 || d.imei.slice(-6).indexOf(q) > -1 || (d.model || '').toLowerCase().indexOf(q) > -1;
     });
     var chips = [
       ['all', 'الكل (' + counts.total + ')'],
-      ['risk', 'خطر الإيقاف (' + counts.risk + ')'],
-      ['registered', 'مسجل (' + counts.registered + ')'],
-      ['due', 'رسوم مستحقة (' + counts.due + ')'],
+      ['risk', 'خطر (' + counts.risk + ')'],
+      ['due', 'رسوم (' + counts.due + ')'],
       ['blocked', 'موقوف (' + counts.blocked + ')'],
+      ['registered', 'مسجل (' + counts.registered + ')'],
       ['unknown', 'مش معروف (' + counts.unknown + ')']
     ].map(function (c) {
       return '<button class="chip ' + (filt.f === c[0] ? 'on' : '') + '" data-f="' + c[0] + '">' + c[1] + '</button>';
     }).join('');
 
     shell('list',
-      '<div class="section-title" style="margin-top:4px"><h2>سجل الأجهزة</h2><a class="more" href="#/add">+ إضافة</a></div>' +
-      '<div class="searchbox">' + IC.search + '<input id="q" type="text" inputmode="numeric" placeholder="دوّر بالـ IMEI أو الموديل" value="' + esc(filt.q) + '"></div>' +
+      '<div class="section-title" style="margin-top:4px"><h2>السجل</h2><a class="more" href="#/add">+ إضافة</a></div>' +
+      '<div class="searchbox">' + IC.search + '<input id="q" type="text" inputmode="numeric" placeholder="IMEI أو آخر ٦ أرقام أو الموديل" value="' + esc(filt.q) + '"></div>' +
       '<div class="filters">' + chips + '</div>' +
       (list.length ? (
-        '<div class="card">' +
-          '<div class="thead"><span>الجهاز</span><span>الحالة</span><span>المهلة</span><span>الإضافة</span><span></span></div>' +
+        '<div class="card" style="padding:10px 12px">' +
+          '<div class="thead"><span></span><span>الجهاز</span><span>الحالة</span><span>المهلة</span><span>الإضافة</span></div>' +
           '<div class="rows">' + list.map(function (d) {
-            return '<a class="row" href="#/device/' + d.id + '">' +
-              '<div class="t">' + esc(d.imei) + '</div>' +
-              '<div class="c-model desktop-only">' + esc(d.model || 'بدون موديل') + '</div>' +
+            return '<div class="row' + (picked[d.id] ? ' sel' : '') + '" data-id="' + d.id + '">' +
+              '<input type="checkbox" class="pick" data-id="' + d.id + '"' + (picked[d.id] ? ' checked' : '') + ' aria-label="اختيار">' +
+              '<a class="t" href="#/device/' + d.id + '">' + esc(d.imei) + '</a>' +
+              '<a class="c-model desktop-only" href="#/device/' + d.id + '">' + esc(d.model || '—') + '</a>' +
               '<div class="mobile-only" style="display:flex;gap:6px;flex-wrap:wrap">' + badge(d.status) + daysBadge(d) + '</div>' +
               '<div class="desktop-only">' + badge(d.status) + '</div>' +
               '<div class="desktop-only">' + daysBadge(d) + '</div>' +
               '<div class="desktop-only muted" style="font-size:13px">' + fmtDate(d.addedAt) + '</div>' +
-              '<div class="end">' + (d.model ? '' : '') + '</div>' +
-            '</a>';
+            '</div>';
           }).join('') + '</div>' +
         '</div>'
       ) : '<div class="card"><div class="empty">' + IC.search + '<b>مفيش نتايج</b>جرّب فلتر تاني أو أضف أجهزة.</div></div>') +
@@ -268,6 +343,40 @@
     });
     qsa('.chip').forEach(function (b) {
       b.addEventListener('click', function () { filt.f = b.dataset.f; viewDevices(); });
+    });
+    qsa('.pick').forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        if (cb.checked) picked[cb.dataset.id] = 1; else delete picked[cb.dataset.id];
+        renderBulkBar();
+        var row = cb.closest('.row'); if (row) row.classList.toggle('sel', cb.checked);
+      });
+    });
+    renderBulkBar();
+  }
+
+  function pickedIds() { return Object.keys(picked); }
+  function renderBulkBar() {
+    var old = qs('#bulkbar'); if (old) old.remove();
+    var ids = pickedIds();
+    if (!ids.length) return;
+    var bar = document.createElement('div');
+    bar.id = 'bulkbar'; bar.className = 'bulkbar';
+    bar.innerHTML = '<span class="cnt">' + ids.length + ' محدد</span>' +
+      '<button class="btn sm teal" data-act="registered">علّم كمسجل</button>' +
+      '<button class="btn sm ghost" data-act="due">رسوم مستحقة</button>' +
+      '<button class="btn sm ghost danger" data-act="del">حذف</button>' +
+      '<button class="btn sm ghost" data-act="none">إلغاء</button>';
+    document.body.appendChild(bar);
+    qsa('button', bar).forEach(function (b) {
+      b.addEventListener('click', function () {
+        var act = b.dataset.act;
+        if (act === 'none') { picked = {}; viewDevices(); return; }
+        if (act === 'del') {
+          if (!confirm('تحذف ' + ids.length + ' جهاز من السجل؟')) return;
+          S.removeMany(ids); picked = {}; toast('اتحذفوا'); viewDevices(); return;
+        }
+        S.bulkStatus(ids, act); picked = {}; toast('اتحدث ' + ids.length + ' جهاز'); viewDevices();
+      });
     });
   }
 
@@ -405,12 +514,14 @@
             return '<button data-st="' + s + '" class="' + (d.status === s ? 'on' : '') + '">' + S.LABELS[s] + '</button>';
           }).join('') +
         '</div>' +
+        '<details class="adv"><summary>تفاصيل إضافية (الرسوم والمهلة)</summary>' +
         '<div class="grid2" style="margin-top:12px">' +
-          '<div class="field"><span>الرسوم المستحقة (ج)</span><input id="fees" type="number" inputmode="numeric" value="' + (d.fees || '') + '" placeholder="5350"></div>' +
+          '<div class="field"><span>الرسوم المستحقة (ج) <span class="indic">إرشادي</span></span><input id="fees" type="number" inputmode="numeric" value="' + (d.fees || '') + '" placeholder="5350"></div>' +
           '<div class="field"><span>مهلة التسجيل</span><select id="dd"><option value="90"' + ((d.deadlineDays || 90) == 90 ? ' selected' : '') + '>٩٠ يوم</option><option value="120"' + (d.deadlineDays == 120 ? ' selected' : '') + '>١٢٠ يوم</option></select></div>' +
         '</div>' +
         '<div class="field"><span>تاريخ أول تشغيل</span><input id="act" type="date" value="' + (d.activatedAt ? d.activatedAt.slice(0, 10) : '') + '"></div>' +
         '<div class="field"><span>ملاحظة</span><input id="note" type="text" value="' + esc(d.note || '') + '" placeholder="مثال: العميل هييجي يسجل الأسبوع الجاي"></div>' +
+        '</details>' +
         '<div class="btn-row"><button class="btn" id="saveDev">حفظ</button><button class="btn ghost danger" id="del">حذف من السجل</button></div>' +
       '</div>' +
       '<div class="card">' +
@@ -639,6 +750,10 @@
         '</div>' +
       '</div>' +
       '<div class="card">' +
+        '<div class="card-h"><h3>المزامنة على الموبايل واللابتوب</h3></div>' +
+        cloudBlock() +
+      '</div>' +
+      '<div class="card">' +
         '<div class="card-h"><h3>عن دفتر</h3></div>' +
         '<p style="font-size:13.5px">دفتر بيسجل كل جهاز عند التاجر: مسجل ولا لأ، فاضل كام يوم من مهلة التسجيل، الرسوم، ومين سجّل وامتى — وبيطلع شيت شحنة وملصقات QR وصفحة إثبات لكل جهاز.</p>' +
         '<div class="note warn">' + esc(DISCLAIMER) + '</div>' +
@@ -667,11 +782,75 @@
       };
       r.readAsText(f);
     });
+    bindCloud();
     on('#out', 'click', function () { S.logout(); location.hash = '#/login'; });
     on('#wipe', 'click', function () {
       if (!confirm('هتمسح كل حسابات وأجهزة دفتر من المتصفح ده. متأكد؟')) return;
       S.wipe(); location.hash = '#/login';
     });
+  }
+
+  /* ---------------- المزامنة ---------------- */
+  function cloudBlock() {
+    var C = D.cloud;
+    if (!C) return '<div class="note warn">ملف المزامنة مش محمّل.</div>';
+    if (!C.ready()) {
+      return '<p style="font-size:13.5px">عشان تفتح نفس الدفتر من الموبايل واللابتوب: اعمل مشروع مجاني على supabase.com، شغّل ملف <code>supabase.sql</code> في SQL Editor، وبعدين الصق هنا رابط المشروع والمفتاح العام (anon).</p>' +
+        '<div class="field"><span>Project URL</span><input id="sbUrl" placeholder="https://xxxx.supabase.co" dir="ltr"></div>' +
+        '<div class="field"><span>anon public key</span><input id="sbKey" placeholder="eyJhbGciOi..." dir="ltr"><span class="hint">المفتاح ده عام ومصمم للمتصفح. مفتاح service_role عمره ما يتحط هنا.</span></div>' +
+        '<button class="btn" id="sbSave">تشغيل المزامنة</button>';
+    }
+    var s = C.session();
+    if (!s) {
+      return '<div class="note">المشروع متظبط. سجّل دخول بحسابك عشان تتزامن.</div>' +
+        '<div class="field" style="margin-top:10px"><span>الإيميل</span><input id="sbEmail" type="email" dir="ltr" placeholder="you@mail.com"></div>' +
+        '<div class="field"><span>كلمة السر</span><input id="sbPass" type="password" dir="ltr" placeholder="٦ حروف على الأقل"></div>' +
+        '<div class="btn-row"><button class="btn" id="sbLogin">دخول</button><button class="btn ghost" id="sbSignup">إنشاء حساب</button>' +
+        '<button class="btn ghost danger" id="sbOff">إيقاف</button></div>';
+    }
+    var pull = Number(localStorage.getItem('daftar.cloud.lastPull') || 0);
+    return '<div class="note"><b>متصل</b> — ' + esc(s.email) + '</div>' +
+      '<p class="muted" style="font-size:12.5px;margin-top:8px">آخر مزامنة: ' + (pull ? fmtDate(new Date(pull)) + ' ' + new Date(pull).toTimeString().slice(0, 5) : 'لسه') + '</p>' +
+      '<div class="btn-row"><button class="btn ghost sm" id="sbNow">مزامنة دلوقتي</button><button class="btn ghost sm" id="sbOut">خروج</button></div>';
+  }
+  function bindCloud() {
+    var C = D.cloud; if (!C) return;
+    on('#sbSave', 'click', function () {
+      try { C.setCfg(qs('#sbUrl').value, qs('#sbKey').value); } catch (e) { return toast(e.message, true); }
+      C.test().then(function () { toast('المزامنة اتظبطت'); viewSettings(); })
+        .catch(function (e) { C.clearCfg(); toast('مش قادر أوصل للمشروع: ' + e.message, true); });
+    });
+    var creds = function () { return { e: qs('#sbEmail').value.trim(), p: qs('#sbPass').value }; };
+    on('#sbLogin', 'click', function () {
+      var c = creds();
+      C.login(c.e, c.p).then(function () { toast('اتصلت'); return C.pull(); })
+        .then(function (row) { if (row && row.data) S.applyCloud(row.data); viewSettings(); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+    on('#sbSignup', 'click', function () {
+      var c = creds();
+      C.signup(c.e, c.p).then(function () { toast('اتعمل الحساب'); return C.push(S.snapshot()); })
+        .then(function () { viewSettings(); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+    on('#sbOff', 'click', function () { C.clearCfg(); viewSettings(); });
+    on('#sbOut', 'click', function () { C.logout(); viewSettings(); });
+    on('#sbNow', 'click', function () {
+      C.pull().then(function (row) {
+        if (row && row.data) { S.applyCloud(row.data); toast('اتزامنت من السحابة'); }
+        else return C.push(S.snapshot()).then(function () { toast('اترفعت للسحابة'); });
+        viewSettings();
+      }).catch(function (e) { toast(e.message, true); });
+    });
+  }
+
+  function bootSync() {
+    var C = D.cloud;
+    if (!C || !C.on()) return Promise.resolve();
+    return C.pull().then(function (row) {
+      if (row && row.data) S.applyCloud(row.data);
+      else return C.push(S.snapshot());
+    }).catch(function () {});
   }
 
   /* ---------------- الراوتر ---------------- */
@@ -692,6 +871,7 @@
       case undefined: return viewDashboard();
       case 'login': return viewLogin();
       case 'devices': return viewDevices();
+      case 'start': return viewStart();
       case 'add': return viewAdd();
       case 'shipments': return viewShipments();
       case 'settings': return viewSettings();
@@ -706,8 +886,11 @@
     }
   }
 
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
   window.addEventListener('hashchange', route);
-  S.ready().then(function () {
+  S.ready().then(function () { return bootSync(); }).then(function () {
     if (location.hash === '#/login' && S.current()) location.hash = '#/';
     route();
   });
