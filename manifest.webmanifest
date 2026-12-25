@@ -1,0 +1,11 @@
+{
+  "name": "دفتر — سجل تسجيل الأجهزة",
+  "short_name": "دفتر",
+  "lang": "ar",
+  "dir": "rtl",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#F5F7FA",
+  "theme_color": "#0B3B5A",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}
