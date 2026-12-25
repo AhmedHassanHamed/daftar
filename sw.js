@@ -1,5 +1,5 @@
 /* دفتر — العمل من غير نت */
-var CACHE = 'daftar-v3';
+var CACHE = 'daftar-v4';
 var FILES = ['./', './index.html', './styles.css', './app.js', './store.js', './qrcode.js', './icon.svg', './manifest.webmanifest', './app.html', './codes.json'];
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); }));

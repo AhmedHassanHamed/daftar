@@ -752,8 +752,7 @@
         '<a class="btn block" href="' + REAL_URL + '">افتح نسختي وابدأ</a></div>' +
         '<div class="card"><div class="card-h"><h3>عن دفتر</h3></div>' +
         '<p style="font-size:13.5px">دفتر بيسجل كل جهاز عند التاجر: مسجل ولا لأ، فاضل كام يوم من مهلة التسجيل، الرسوم، ومين سجّل وامتى — مع شيت شحنة وملصقات QR وصفحة إثبات لكل جهاز.</p>' +
-        '<div class="note warn">' + esc(DISCLAIMER) + '</div></div>' +
-        '<p class="muted center" style="font-size:11.5px">' + esc(DISCLAIMER) + '</p>'
+        '<div class="note warn">' + esc(DISCLAIMER) + '</div></div>'
       );
       return;
     }
